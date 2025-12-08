@@ -78,7 +78,7 @@ class PgVectoRS(VectorDB):
         conn = psycopg.connect(**kwargs)
 
         # create vector extension
-        conn.execute("CREATE EXTENSION IF NOT EXISTS vectors")
+        conn.execute("CREATE EXTENSION IF NOT EXISTS vchord CASCADE")
         conn.commit()
         register_vector(conn)
 
@@ -184,7 +184,7 @@ class PgVectoRS(VectorDB):
         index_create_sql = sql.SQL(
             """
             CREATE INDEX IF NOT EXISTS {index_name} ON public.{table_name}
-            USING vectors (embedding {embedding_metric}) WITH (options = {index_options})
+            USING vchordg (embedding {embedding_metric}) WITH (options = {index_options})
             """,
         ).format(
             index_name=sql.Identifier(self._index_name),

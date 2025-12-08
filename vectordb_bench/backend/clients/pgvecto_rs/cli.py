@@ -61,6 +61,33 @@ class PgVectoRSTypedDict(CommonTypedDict):
             required=False,
         ),
     ]
+    bits: Annotated[
+        str,
+        click.option(
+            "--bits",
+            type=int,
+            help="The ratio of bits to dimensions after RaBitQ quantization",
+            required=False,
+        ),
+    ]
+    beam_construction: Annotated[
+        str,
+        click.option(
+            "--beam-construction",
+            type=int,
+            help="Beam width used during insertion. Beam width refers to the number of vertices accessed at once",
+            required=False,
+        ),
+    ]
+    beam_search: Annotated[
+        str,
+        click.option(
+            "--beam-search",
+            type=int,
+            help="Beam widths used during search. Beam width refers to the number of vertices accessed at once.",
+            required=False,
+        ),
+    ]
 
 
 class PgVectoRSFlatTypedDict(PgVectoRSTypedDict, IVFFlatTypedDict): ...
@@ -147,6 +174,9 @@ def PgVectoRSHNSW(
             m=parameters["m"],
             ef_construction=parameters["ef_construction"],
             ef_search=parameters["ef_search"],
+            beam_search=parameters["beam_search"],
+            beam_construction=parameters["beam_construction"],
+            bits=parameters["bits"],
         ),
         **parameters,
     )

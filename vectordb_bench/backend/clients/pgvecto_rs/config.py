@@ -4,6 +4,8 @@ from typing import TypedDict
 from pgvecto_rs.types import Flat, Hnsw, IndexOption, Ivf, Quantization
 from pgvecto_rs.types.index import QuantizationRatio, QuantizationType
 from pydantic import BaseModel, SecretStr
+from typing import Any
+import toml
 
 from ..api import DBCaseConfig, DBConfig, IndexType, MetricType
 
@@ -80,6 +82,9 @@ class PgVectoRSHNSWConfig(PgVectoRSIndexConfig):
     m: int | None = None
     ef_search: int | None
     ef_construction: int | None = None
+    beam_construction: int | None = None
+    bits: int | None = None
+    beam_search: int | None
 
     def index_param(self) -> dict[str, str]:
         if self.quantization_type is None:
@@ -87,20 +92,20 @@ class PgVectoRSHNSWConfig(PgVectoRSIndexConfig):
         else:
             quantization = Quantization(typ=self.quantization_type, ratio=self.quantization_ratio)
 
-        option = IndexOption(
-            index=Hnsw(
-                m=self.m,
-                ef_construction=self.ef_construction,
-                quantization=quantization,
-            ),
-            threads=self.max_parallel_workers,
-        )
-        return {"options": option.dumps(), "metric": self.parse_metric()}
+        option_dict: dict[str, Any] = {"m": self.m,
+                                       "ef_construction": self.ef_construction,
+                                       "quantization": quantization,
+                                       "beam_construction": self.beam_construction,
+                                       "bits": self.bits,
+                                       }
+        return {"options": toml.dumps(option_dict), "metric": self.parse_metric()}
 
     def session_param(self) -> dict[str, str | int]:
         session_parameters = {}
         if self.ef_search is not None:
-            session_parameters["vectors.hnsw_ef_search"] = str(self.ef_search)
+            session_parameters["vchordg.ef_search"] = str(self.ef_search)
+        if self.beam_search is not None:
+            session_parameters["vchordg.beam_search"] = str(self.beam_search)
         return session_parameters
 
 
