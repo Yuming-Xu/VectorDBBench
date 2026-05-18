@@ -60,7 +60,7 @@ class AWSOpenSearchIndexConfig(BaseModel, DBCaseConfig):
     flush_threshold_size: str | None = "5120mb"
     index_thread_qty_during_force_merge: int = 8
     cb_threshold: str | None = "50%"
-    number_of_indexing_clients: int | None = 1
+    number_of_indexing_clients: int | None = 4
     use_routing: bool = False  # for label-filter cases
     oversample_factor: float = 1.0
     quantization_type: AWSOSQuantization = AWSOSQuantization.fp32

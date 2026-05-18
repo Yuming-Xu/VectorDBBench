@@ -91,12 +91,12 @@ class CustomDataset(BaseDataset):
     is_custom: bool = True
     with_remote_resource: bool = False
     train_file: str = "train"
-    train_id_field: str = "id"
+    train_id_field: str = "docid"
     train_vector_field: str = "emb"
-    test_file: str = "test.parquet"
-    gt_file: str = "neighbors.parquet"
+    test_file: str = "queries.parquet"
+    gt_file: str = "queries.parquet"
     test_vector_field: str = "emb"
-    gt_neighbors_field: str = "neighbors_id"
+    gt_neighbors_field: str = "top1k_passage_ids"
     with_scalar_labels: bool = True
     scalar_labels_file_separated: bool = True
     scalar_labels_file: str = "scalar_labels.parquet"

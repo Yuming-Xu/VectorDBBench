@@ -1,6 +1,7 @@
 import logging
 from logging import config
 from pathlib import Path
+from datetime import datetime
 
 
 def init(log_level: str):
@@ -32,9 +33,9 @@ def init(log_level: str):
             "file": {
                 "class": "logging.handlers.RotatingFileHandler",
                 "formatter": "default",
-                "filename": "logs/vectordb_bench.log",
-                "maxBytes": 10485760,  # 10MB
-                "backupCount": 5,
+                "filename": f"logs/vectordb_bench_{datetime.now().strftime('%Y-%m-%d_%H-%M')}.log",
+                "maxBytes": 1073741824,  # 1GB
+                "backupCount": 3,
                 "encoding": "utf8",
             },
         },
@@ -108,3 +109,4 @@ class ColorfulFormatter(ColorFulFormatColMixin, logging.Formatter):
     def format(self, record: any):
         proxy = ColorfulLogRecordProxy(record)
         return super().format(proxy)
+

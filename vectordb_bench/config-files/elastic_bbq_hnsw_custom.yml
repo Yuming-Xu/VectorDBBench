@@ -1,0 +1,27 @@
+elasticcloudhnsw:
+  db_label: industry-es-hnswbbq
+  k: 10
+  case_type: PerformanceCustomDataset
+  num_concurrency: 250
+  user: admin
+  number_of_shards: 1
+  number_of_replicas: 2
+  refresh_interval: 300s
+  merge_max_thread_count: 24
+  password: xlyTest0507
+  host: https://elasticsearch-o-test-004s5ahjqpvf.escloud-dev.ivolces.com:9200
+  m: 20
+  ef_construction: 400
+  num_candidates: 30
+  use_rescore: True
+  oversample_ratio: 2
+  custom_case_name: industry
+  custom_case_load_timeout: 360000
+  custom_case_optimize_timeout: 360000
+  custom_dataset_name: industry
+  custom_dataset_dir: /root/dataset/industry
+  custom_dataset_size: 100000000
+  custom_dataset_dim: 2048
+  custom_dataset_metric_type: COSINE
+  custom_dataset_file_count: 22
+  custom_dataset_train_name: "train_0,train_1,train_2,train_3,train_4,train_5,train_6,train_7,train_8,train_9,train_10,train_11,train_12,train_13,train_14,train_15,train_16,train_17,train_18,train_19"

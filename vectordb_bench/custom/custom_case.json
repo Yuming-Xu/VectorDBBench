@@ -1,5 +1,22 @@
 [
     {
+        "name": "Industry Dataset",
+        "description": "this is a customized dataset.",
+        "load_timeout": 360000,
+        "optimize_timeout": 360000,
+        "dataset_config": {
+            "name": "Industry Dataset",
+            "dir": "/root/dataset/industry",
+            "size": 100000000,
+            "dim": 2048,
+            "metric_type": "COSINE",
+            "file_count": 22,
+            "use_shuffled": false,
+            "with_gt": true,
+            "train_name": "train_0,train_1,train_2,train_3,train_4,train_5,train_6,train_7,train_8,train_9,train_10,train_11,train_12,train_13,train_14,train_15,train_16,train_17,train_18,train_19"
+        }
+    },
+    {
         "name": "My Dataset (Performace Case)",
         "description": "this is a customized dataset.",
         "load_timeout": 36000,

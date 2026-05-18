@@ -264,8 +264,9 @@ class SerialSearchRunner:
 
                 if ground_truth is not None:
                     gt = ground_truth[idx]
-                    recalls.append(calc_recall(self.k, gt[: self.k], results))
-                    ndcgs.append(calc_ndcg(gt[: self.k], results, ideal_dcg))
+                    processed_gt = [s.split('#')[1] for s in gt]
+                    recalls.append(calc_recall(self.k, processed_gt[: self.k], results))
+                    ndcgs.append(calc_ndcg(processed_gt[: self.k], results, ideal_dcg))
                 else:
                     recalls.append(0)
                     ndcgs.append(0)

@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from elasticsearch.helpers import bulk
 
 from vectordb_bench.backend.filter import Filter, FilterOp
-
+import concurrent
 from ..api import VectorDB
 from .config import ElasticCloudIndexConfig
 
@@ -31,7 +31,7 @@ class ElasticCloud(VectorDB):
         dim: int,
         db_config: dict,
         db_case_config: ElasticCloudIndexConfig,
-        indice: str = "vdb_bench_indice",  # must be lowercase
+        indice: str = "vdb_indice",  # must be lowercase
         id_col_name: str = "id",
         label_col_name: str = "label",
         vector_col_name: str = "vector",
@@ -52,19 +52,19 @@ class ElasticCloud(VectorDB):
 
         client = Elasticsearch(**self.db_config)
 
-        if drop_old:
-            log.info(f"Elasticsearch client drop_old indices: {self.indice}")
-            is_existed_res = client.indices.exists(index=self.indice)
-            if is_existed_res.raw:
-                client.indices.delete(index=self.indice)
-            self._create_indice(client)
+        #if drop_old:
+        #    log.info(f"Elasticsearch client drop_old indices: {self.indice}")
+        #    is_existed_res = client.indices.exists(index=self.indice)
+        #    if is_existed_res.raw:
+        #        client.indices.delete(index=self.indice)
+        #    self._create_indice(client)
 
     @contextmanager
     def init(self) -> None:
         """connect to elasticsearch"""
         from elasticsearch import Elasticsearch
 
-        self.client = Elasticsearch(**self.db_config, request_timeout=180)
+        self.client = Elasticsearch(**self.db_config, request_timeout=3600)
 
         yield
         self.client = None
@@ -87,6 +87,14 @@ class ElasticCloud(VectorDB):
                 "number_of_replicas": self.case_config.number_of_replicas,
                 "refresh_interval": self.case_config.refresh_interval,
                 "merge.scheduler.max_thread_count": self.case_config.merge_max_thread_count,
+                "store.preload": ["vex", "veb"],
+                "merge": {
+                    "policy": {
+                        "max_merged_segment": "25gb",
+                        "floor_segment": "1gb",
+                        "segments_per_tier": 5
+                    }
+                }
             }
         }
 
@@ -111,6 +119,7 @@ class ElasticCloud(VectorDB):
                 (
                     {
                         "_index": self.indice,
+                        "_id": metadata[i],
                         "_source": {
                             self.id_col_name: metadata[i],
                             self.label_col_name: labels_data[i],
@@ -121,6 +130,7 @@ class ElasticCloud(VectorDB):
                     if self.case_config.use_routing
                     else {
                         "_index": self.indice,
+                        "_id": metadata[i],
                         "_source": {
                             self.id_col_name: metadata[i],
                             self.label_col_name: labels_data[i],
@@ -142,12 +152,26 @@ class ElasticCloud(VectorDB):
                 for i in range(len(embeddings))
             ]
         )
+
+        batch_size = 1000
+        conc = int(len(embeddings) / batch_size)
+        conc = conc if conc > 1 else 1
+        with concurrent.futures.ThreadPoolExecutor(max_workers=conc) as executor:
+            future_iter = [executor.submit(
+                self._bulk,
+                insert_data[i * batch_size * 2:(i + 1) * batch_size * 2]) for i in range(conc)]
+            resp = self.client.indices.stats(index=self.indice)
+            log.info(f"Total document count in index: {resp['_all']['primaries']['indexing']['index_total']}")
+            return (len(embeddings), None)
+
+    def _bulk(self, insert_data):
         try:
             bulk_insert_res = bulk(self.client, insert_data)
-            return (bulk_insert_res[0], None)
         except Exception as e:
             log.warning(f"Failed to insert data: {self.indice} error: {e!s}")
-            return (0, e)
+            time.sleep(10)
+            with self.init():
+                return self._bulk(insert_data)
 
     def prepare_filter(self, filters: Filter):
         self.routing_key = None
@@ -219,3 +243,4 @@ class ElasticCloud(VectorDB):
                 task_status = self.client.tasks.get(task_id=force_merge_task_id)
                 if task_status["completed"]:
                     return
+

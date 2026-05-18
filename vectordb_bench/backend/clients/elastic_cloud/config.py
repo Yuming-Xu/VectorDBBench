@@ -6,13 +6,19 @@ from ..api import DBCaseConfig, DBConfig, IndexType, MetricType
 
 
 class ElasticCloudConfig(DBConfig, BaseModel):
-    cloud_id: SecretStr
+    host: str
+    user: SecretStr
     password: SecretStr
 
     def to_dict(self) -> dict:
         return {
-            "cloud_id": self.cloud_id.get_secret_value(),
-            "basic_auth": ("elastic", self.password.get_secret_value()),
+            "hosts": self.host,
+            "basic_auth": ("admin", self.password.get_secret_value()),
+            "ca_certs": "./ca.cer",
+            "http_compress": True,
+            "verify_certs": False,
+            "ssl_assert_hostname": False,
+            "ssl_show_warn": False,
         }
 
 
@@ -85,3 +91,4 @@ class ElasticCloudIndexConfig(BaseModel, DBCaseConfig):
         return {
             "num_candidates": self.num_candidates,
         }
+

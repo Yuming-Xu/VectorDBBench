@@ -150,13 +150,13 @@ def parse_task_stages(
 
 
 def check_custom_case_parameters(ctx: any, param: any, value: any):  # noqa: ARG001
-    if ctx.params.get("case_type") == "PerformanceCustomDataset" and value is None:
+    if ctx.params.get("case_type") in ["PerformanceCustomDataset", "StreamingCustomDataset"] and value is None:
         raise click.BadParameter(
             """ Custom case parameters
 --custom-case-name
 --custom-dataset-name
 --custom-dataset-dir
---custom-dataset-sizes
+--custom-dataset-size
 --custom-dataset-dim
 --custom-dataset-file-count
 are required """,
@@ -182,6 +182,25 @@ def get_custom_case_config(parameters: dict) -> dict:
                 "use_shuffled": parameters["custom_dataset_use_shuffled"],
                 "with_gt": parameters["custom_dataset_with_gt"],
             },
+        }
+    elif parameters["case_type"] == "StreamingCustomDataset":
+        custom_case_config = {
+            "description": parameters["custom_case_description"],
+            "dataset_config": {
+                "name": parameters["custom_dataset_name"],
+                "dir": parameters["custom_dataset_dir"],
+                "size": parameters["custom_dataset_size"],
+                "dim": parameters["custom_dataset_dim"],
+                "metric_type": parameters["custom_dataset_metric_type"],
+                "file_count": parameters["custom_dataset_file_count"],
+                "use_shuffled": parameters["custom_dataset_use_shuffled"],
+                "with_gt": parameters["custom_dataset_with_gt"],
+            },
+            "insert_rate": parameters["insert_rate"],
+            "search_stages": parameters["search_stages"],
+            "concurrencies": parameters["concurrencies"],
+            "optimize_after_write": parameters["custom_case_optimize_after_write"],
+            "read_dur_after_write": parameters["custom_case_read_dur_after_write"],
         }
     elif parameters["case_type"] == "NewIntFilterPerformanceCase":
         custom_case_config = {
@@ -455,6 +474,51 @@ class CommonTypedDict(TypedDict):
             show_default=True,
         ),
     ]
+    insert_rate: Annotated[
+        int,
+        click.option(
+            "--insert-rate",
+            help="Insert rate for StreamingCustomDataset",
+            default=500,
+            show_default=True,
+        ),
+    ]
+    search_stages: Annotated[
+        str,
+        click.option(
+            "--search-stages",
+            help="Search stages (comma-separated list) for StreamingCustomDataset",
+            default="0.5,0.8",
+            show_default=True,
+        ),
+    ]
+    concurrencies: Annotated[
+        str,
+        click.option(
+            "--concurrencies",
+            help="Concurrency levels (comma-separated list) for StreamingCustomDataset",
+            default="5,10",
+            show_default=True,
+        ),
+    ]
+    custom_case_optimize_after_write: Annotated[
+        bool,
+        click.option(
+            "--custom-case-optimize-after-write/--skip-custom-case-optimize-after-write",
+            help="Whether to optimize after write for StreamingCustomDataset",
+            default=True,
+            show_default=True,
+        ),
+    ]
+    custom_case_read_dur_after_write: Annotated[
+        int,
+        click.option(
+            "--custom-case-read-dur-after-write",
+            help="Read duration after write for StreamingCustomDataset",
+            default=30,
+            show_default=True,
+        ),
+    ]
 
 
 class HNSWBaseTypedDict(TypedDict):
@@ -655,3 +719,4 @@ def run(
 
         while benchmark_runner.has_running():
             time.sleep(1)
+

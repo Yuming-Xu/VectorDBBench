@@ -459,9 +459,19 @@ class StreamingPerformanceCase(Case):
         )
 
         if isinstance(search_stages, str):
-            search_stages = json.loads(search_stages)
+            # Try parsing as JSON first (for backward compatibility)
+            try:
+                search_stages = json.loads(search_stages)
+            except json.JSONDecodeError:
+                # If JSON parsing fails, try comma-separated list
+                search_stages = [float(s.strip()) for s in search_stages.split(",") if s.strip()]
         if isinstance(concurrencies, str):
-            concurrencies = json.loads(concurrencies)
+            # Try parsing as JSON first (for backward compatibility)
+            try:
+                concurrencies = json.loads(concurrencies)
+            except json.JSONDecodeError:
+                # If JSON parsing fails, try comma-separated list
+                concurrencies = [int(s.strip()) for s in concurrencies.split(",") if s.strip()]
 
         super().__init__(
             name=name,
@@ -537,9 +547,19 @@ class StreamingCustomDataset(Case):
         )
 
         if isinstance(search_stages, str):
-            search_stages = json.loads(search_stages)
+            # Try parsing as JSON first (for backward compatibility)
+            try:
+                search_stages = json.loads(search_stages)
+            except json.JSONDecodeError:
+                # If JSON parsing fails, try comma-separated list
+                search_stages = [float(s.strip()) for s in search_stages.split(",") if s.strip()]
         if isinstance(concurrencies, str):
-            concurrencies = json.loads(concurrencies)
+            # Try parsing as JSON first (for backward compatibility)
+            try:
+                concurrencies = json.loads(concurrencies)
+            except json.JSONDecodeError:
+                # If JSON parsing fails, try comma-separated list
+                concurrencies = [int(s.strip()) for s in concurrencies.split(",") if s.strip()]
 
         super().__init__(
             name=name,
@@ -656,3 +676,4 @@ type2case = {
     CaseType.NewIntFilterPerformanceCase: NewIntFilterPerformanceCase,
     CaseType.LabelFilterPerformanceCase: LabelFilterPerformanceCase,
 }
+

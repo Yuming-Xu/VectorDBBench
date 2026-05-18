@@ -62,10 +62,10 @@ class PgVectoRSTypedDict(CommonTypedDict):
         ),
     ]
     bits: Annotated[
-        str,
+        int,
         click.option(
             "--bits",
-            type=int,
+            type=click.Choice([1,2]),
             help="The ratio of bits to dimensions after RaBitQ quantization",
             required=False,
         ),
@@ -88,6 +88,15 @@ class PgVectoRSTypedDict(CommonTypedDict):
             required=False,
         ),
     ]
+    rebuild_index: Annotated[
+        bool,
+        click.option(
+            "--rebuild-index",
+            type=click.Choice([True,False]),
+            help="rebuild index",
+            required=False,
+        ),
+    ]
 
 
 class PgVectoRSFlatTypedDict(PgVectoRSTypedDict, IVFFlatTypedDict): ...
@@ -104,10 +113,11 @@ def PgVectoRSFlat(
         db=DB.PgVectoRS,
         db_config=PgVectoRSConfig(
             db_label=parameters["db_label"],
-            user_name=SecretStr(parameters["user_name"]),
+            user_name=parameters["user_name"],
             password=SecretStr(parameters["password"]),
             host=parameters["host"],
             db_name=parameters["db_name"],
+            rebuild_index=parameters["rebuild_index"],
         ),
         db_case_config=PgVectoRSFLATConfig(
             max_parallel_workers=parameters["max_parallel_workers"],
@@ -132,10 +142,11 @@ def PgVectoRSIVFFlat(
         db=DB.PgVectoRS,
         db_config=PgVectoRSConfig(
             db_label=parameters["db_label"],
-            user_name=SecretStr(parameters["user_name"]),
+            user_name=parameters["user_name"],
             password=SecretStr(parameters["password"]),
             host=parameters["host"],
             db_name=parameters["db_name"],
+            rebuild_index=parameters["rebuild_index"],
         ),
         db_case_config=PgVectoRSIVFFlatConfig(
             max_parallel_workers=parameters["max_parallel_workers"],
@@ -162,10 +173,11 @@ def PgVectoRSHNSW(
         db=DB.PgVectoRS,
         db_config=PgVectoRSConfig(
             db_label=parameters["db_label"],
-            user_name=SecretStr(parameters["user_name"]),
+            user_name=parameters["user_name"],
             password=SecretStr(parameters["password"]),
             host=parameters["host"],
             db_name=parameters["db_name"],
+            rebuild_index=parameters["rebuild_index"],
         ),
         db_case_config=PgVectoRSHNSWConfig(
             max_parallel_workers=parameters["max_parallel_workers"],
@@ -180,3 +192,4 @@ def PgVectoRSHNSW(
         ),
         **parameters,
     )
+

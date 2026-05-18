@@ -6,6 +6,8 @@ from pydantic import BaseModel, SecretStr, validator
 
 from vectordb_bench.backend.filter import Filter, FilterOp
 
+import logging
+log = logging.getLogger(__name__)
 
 class MetricType(str, Enum):
     L2 = "L2"
@@ -141,6 +143,7 @@ class VectorDB(ABC):
     @classmethod
     def filter_supported(cls, filters: Filter) -> bool:
         """Ensure that the filters are supported before testing filtering cases."""
+        print(f"checking filter type: {cls.supported_filter_types}")
         return filters.type in cls.supported_filter_types
 
     def prepare_filter(self, filters: Filter):

@@ -75,7 +75,7 @@ class ReadWriteRunner(MultiProcessingSearchRunner, RatedMultiThreadingInsertRunn
             self,
             rate=insert_rate,
             db=db,
-            dataset_iter=iter(dataset),
+            dataset=dataset,
             normalize=normalize,
         )
         self.serial_search_runner = SerialSearchRunner(
@@ -117,8 +117,7 @@ class ReadWriteRunner(MultiProcessingSearchRunner, RatedMultiThreadingInsertRunn
         - Insert requests are sent to VectorDB at a fixed rate within a dedicated insert process pool.
           - if the database cannot promptly process these requests, the process pool will accumulate insert tasks.
         - Search Tests are categorized into three types:
-          - streaming_search: Initiates a new search test upon receiving a signal that the inserted data has
-          reached the search_stage.
+          - streaming_search: Initiates a continuous serial search that runs throughout the entire insertion process.
           - streaming_end_search: initiates a new search test after all data has been inserted.
           - optimized_search (optional): After the streaming_end_search, optimizes and initiates a search test.
         """
@@ -136,6 +135,9 @@ class ReadWriteRunner(MultiProcessingSearchRunner, RatedMultiThreadingInsertRunn
                     if streaming_search_res is None:
                         streaming_search_res = []
 
+                    # Convert absolute search times to relative to start_time
+                    m.st_continuous_latency_list = [(round(t - start_time, 4), l) for t, l in streaming_search_res]
+
                     streaming_end_search_future = executor.submit(self.run_search, 100)
                     streaming_end_search_res = streaming_end_search_future.result()
 
@@ -150,7 +152,7 @@ class ReadWriteRunner(MultiProcessingSearchRunner, RatedMultiThreadingInsertRunn
                         log.info("Skip optimization and search")
                         optimized_search_res = []
 
-                    r = [*streaming_search_res, *streaming_end_search_res, *optimized_search_res]
+                    r = [*streaming_end_search_res, *optimized_search_res]
                     m.st_search_stage_list = [d[0] for d in r]
                     m.st_search_time_list = [round(d[1] - start_time, 4) for d in r]
                     m.st_max_qps_list_list = [d[2] for d in r]
@@ -192,6 +194,45 @@ class ReadWriteRunner(MultiProcessingSearchRunner, RatedMultiThreadingInsertRunn
             log.warning(warning_msg)
         return each_conc_search_dur
 
+    @staticmethod
+    def continuous_search_worker_static(
+        db: api.VectorDB,
+        test_data: list,
+        k: int,
+        filters: Filter,
+        stop_event: mp.Event,
+        result_queue: mp.Queue,
+        sync_queue: mp.Queue,
+        sync_cond: mp.Condition,
+    ):
+        # Sync all workers
+        sync_queue.put(1)
+        with sync_cond:
+            sync_cond.wait()
+        
+        with db.init():
+            db.prepare_filter(filters)
+            idx = 0
+            num = len(test_data)
+            log.info(f"Search worker {mp.current_process().name} started")
+            query_count = 0
+            
+            while not stop_event.is_set():
+                emb = test_data[idx]
+                s = time.perf_counter()
+                try:
+                    db.search_embedding(emb, k)
+                except Exception as e:
+                    log.warning(f"Continuous search error: {e}")
+                latency = time.perf_counter() - s
+                search_time = round(time.perf_counter(), 4)
+                result_queue.put((search_time, latency))
+                idx = idx + 1 if idx < num - 1 else 0
+                query_count += 1
+                
+                if query_count % 1000 == 0:
+                    log.debug(f"Search worker {mp.current_process().name} has executed {query_count} queries")
+
     def run_search_by_sig(self, q: mp.Queue):
         """
         Args:
@@ -200,61 +241,84 @@ class ReadWriteRunner(MultiProcessingSearchRunner, RatedMultiThreadingInsertRunn
                 (False) means updating progress
                 (True) means normal exit
         """
-        result, start_batch = [], 0
-        total_batch = math.ceil(self.data_volume / self.insert_rate)
-        recall, ndcg, p99_latency, p95_latency = None, None, None, None
-
-        def wait_next_target(start: int, target_batch: int) -> bool:
-            """Return False when receive True or None"""
-            while start < target_batch:
-                sig = q.get(block=True)
-
-                if sig is None or sig is True:
-                    return False
-                start += 1
-            return True
-
-        for idx, stage in enumerate(self.search_stages):
-            target_batch = int(total_batch * stage)
-            perc = int(stage * 100)
-
-            got = wait_next_target(start_batch, target_batch)
-            if got is False:
-                log.warning(f"Abnormal exit, target_batch={target_batch}, start_batch={start_batch}")
-                return None
-
-            log.info(f"Insert {perc}% done, total batch={total_batch}")
-            test_time = round(time.perf_counter(), 4)
-            max_qps, recall, ndcg, p99_latency, p95_latency, conc_failed_rate = 0, 0, 0, 0, 0, 0
-            try:
-                log.info(f"[{target_batch}/{total_batch}] Serial search - {perc}% start")
-                res, ssearch_dur = self.serial_search_runner.run()
-                ssearch_dur = round(ssearch_dur, 4)
-                recall, ndcg, p99_latency, p95_latency = res
-                log.info(
-                    f"[{target_batch}/{total_batch}] Serial search - {perc}% done, "
-                    f"recall={recall}, ndcg={ndcg}, p99={p99_latency}, p95={p95_latency}, dur={ssearch_dur}"
-                )
-
-                each_conc_search_dur = self.get_each_conc_search_dur(
-                    ssearch_dur,
-                    cur_stage=stage,
-                    next_stage=self.search_stages[idx + 1] if idx < len(self.search_stages) - 1 else 1.0,
-                )
-                if each_conc_search_dur > 10:
-                    log.info(
-                        f"[{target_batch}/{total_batch}] Concurrent search - {perc}% start, "
-                        f"dur={each_conc_search_dur:.4f}"
+        with mp.Manager() as m:
+            stop_event = m.Event()
+            result_queue = m.Queue()
+            sync_queue = m.Queue()
+            sync_cond = m.Condition()
+            
+            # 使用 concurrencies 中的最小值作为并行搜索的并发度
+            concurrency = 1 if not self.concurrencies else max(1, min(self.concurrencies))
+            log.info(f"Using concurrency level {concurrency} for continuous parallel search (from available: {self.concurrencies})")
+            
+            with concurrent.futures.ProcessPoolExecutor(
+                mp_context=mp.get_context("spawn"),
+                max_workers=concurrency
+            ) as executor:
+                futures = []
+                for i in range(concurrency):
+                    futures.append(
+                        executor.submit(
+                            ReadWriteRunner.continuous_search_worker_static,
+                            self.db,
+                            self.serial_search_runner.test_data,
+                            self.serial_search_runner.k,
+                            self.serial_search_runner.filters,
+                            stop_event,
+                            result_queue,
+                            sync_queue,
+                            sync_cond
+                        )
                     )
-                    max_qps, conc_failed_rate = self.run_by_dur(each_conc_search_dur)
-                else:
-                    log.warning(f"Skip concurrent tests, each_conc_search_dur={each_conc_search_dur} less than 10s.")
-            except Exception as e:
-                log.warning(f"Streaming Search Failed at stage={stage}. Exception: {e}")
-            result.append((perc, test_time, max_qps, recall, ndcg, p99_latency, p95_latency, conc_failed_rate))
-            start_batch = target_batch
+                
+                # Wait for all workers to be ready
+                while sync_queue.qsize() < concurrency:
+                    time.sleep(0.01)
+                
+                # Start all workers at the same time
+                with sync_cond:
+                    sync_cond.notify_all()
+                
+                log.info(f"Continuous parallel search started with {concurrency} workers")
 
-        # Drain the queue
-        while q.empty() is False:
-            q.get(block=True)
-        return result
+                # Listen for exit signal from main process until we get True or None
+                exit_signal_received = False
+                while not exit_signal_received:
+                    try:
+                        sig = q.get(block=True, timeout=0.01)
+                        if sig is None or sig is True:
+                            log.info(f"Received {'normal' if sig is True else 'abnormal'} exit signal")
+                            exit_signal_received = True
+                        # For False signals (progress updates), we just continue
+                    except:
+                        # Timeout is expected, just continue listening
+                        pass
+
+                # Stop all workers
+                stop_event.set()
+                
+                # Wait a bit for workers to finish current tasks and write results
+                time.sleep(1.0)
+
+                # Collect all results - try multiple times to ensure we get everything
+                latency_result = []
+                empty_count = 0
+                while empty_count < 5:
+                    if result_queue.empty():
+                        empty_count += 1
+                        time.sleep(0.1)
+                    else:
+                        empty_count = 0
+                        while not result_queue.empty():
+                            try:
+                                latency_result.append(result_queue.get(block=False))
+                            except:
+                                break
+
+                # Cancel futures (though they should already be stopping)
+                for future in futures:
+                    future.cancel()
+
+        log.info(f"Continuous parallel search finished, total queries: {len(latency_result)}")
+        return latency_result
+

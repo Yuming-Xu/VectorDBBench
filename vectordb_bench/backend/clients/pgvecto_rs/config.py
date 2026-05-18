@@ -50,19 +50,22 @@ class PgVectoRSIndexConfig(BaseModel, DBCaseConfig):
     max_parallel_workers: int | None = None
     quantization_type: QuantizationType | None = None
     quantization_ratio: QuantizationRatio | None = None
+    rebuild_index: bool = False
 
     def parse_metric(self) -> str:
         if self.metric_type == MetricType.L2:
             return "vector_l2_ops"
         if self.metric_type == MetricType.IP:
-            return "vector_dot_ops"
-        return "vector_cos_ops"
+            return "vector_ip_ops"
+        #return "vector_cosine_ops"
+        return "vector_cosine_ops"
 
     def parse_metric_fun_op(self) -> str:
         if self.metric_type == MetricType.L2:
             return "<->"
         if self.metric_type == MetricType.IP:
             return "<#>"
+        #return "<=>"
         return "<=>"
 
     def search_param(self) -> dict:
@@ -159,3 +162,4 @@ _pgvecto_rs_case_config = {
     IndexType.IVFFlat: PgVectoRSIVFFlatConfig,
     IndexType.Flat: PgVectoRSFLATConfig,
 }
+

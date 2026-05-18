@@ -1,0 +1,13 @@
+pgvectorshnsw:
+  db_label: pg-import-m20-ef400
+  user_name: xly
+  db_name:  vdb_test
+  host: 192.168.0.58
+  password: xlyTest0507
+  m: 20
+  ef_construction: 400
+  ef_search: 100
+  bits: 2
+  beam_construction: 16
+  beam_search: 16
+  case_type: Performance768D1M

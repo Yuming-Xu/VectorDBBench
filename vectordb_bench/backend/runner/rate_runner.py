@@ -20,16 +20,21 @@ class RatedMultiThreadingInsertRunner:
         self,
         rate: int,  # numRows per second
         db: api.VectorDB,
-        dataset_iter: DataSetIterator,
+        dataset,  # DatasetManager
         normalize: bool = False,
         timeout: float | None = None,
     ):
         self.timeout = timeout if isinstance(timeout, int | float) else None
-        self.dataset = dataset_iter
+        self.dataset = dataset
+        self.dataset_iter = iter(dataset)
         self.db = db
         self.normalize = normalize
         self.insert_rate = rate
         self.batch_rate = rate // config.NUM_PER_BATCH
+
+        # 保存用于提取数据的字段名
+        self.id_field = dataset.data.train_id_field
+        self.vector_field = dataset.data.train_vector_field
 
         self.executing_futures = []
         self.sig_idx = 0
@@ -75,8 +80,8 @@ class RatedMultiThreadingInsertRunner:
             @time_it
             def submit_by_rate() -> bool:
                 rate = self.batch_rate
-                for data in self.dataset:
-                    emb, metadata = get_data(data, self.normalize)
+                for data in self.dataset_iter:
+                    emb, metadata = get_data(data, self.normalize, self.id_field, self.vector_field)
                     self.executing_futures.append(executor.submit(self.send_insert_task, self.db, emb, metadata))
                     rate -= 1
 
@@ -144,3 +149,4 @@ class RatedMultiThreadingInsertRunner:
                     round_idx += 1
 
                 log.info(f"Finish all streaming insertion, num_round={round_idx}")
+

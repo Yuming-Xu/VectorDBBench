@@ -15,12 +15,12 @@ class CustomDatasetConfig(BaseModel):
     use_shuffled: bool = False
     with_gt: bool = True
     train_name: str = "train"
-    test_name: str = "test"
-    gt_name: str = "neighbors"
-    train_id_name: str = "id"
+    test_name: str = "queries"
+    gt_name: str = "queries"
+    train_id_name: str = "docid"
     train_col_name: str = "emb"
     test_col_name: str = "emb"
-    gt_col_name: str = "neighbors_id"
+    gt_col_name: str = "top1k_passage_ids"
     scalar_labels_name: str = "scalar_labels"
     label_percentages: list[str] = []
     with_label_percentages: list[float] = [0.001, 0.02, 0.5]
@@ -46,7 +46,6 @@ def get_custom_configs():
         return [
             CustomCaseConfig(**custom_config)
             for custom_config in custom_configs
-            if custom_config.get("case_type") != "streaming"
         ]
 
 
@@ -56,7 +55,6 @@ def get_custom_streaming_configs():
         return [
             CustomStreamingCaseConfig(**custom_config)
             for custom_config in custom_configs
-            if custom_config.get("case_type") == "streaming"
         ]
 
 

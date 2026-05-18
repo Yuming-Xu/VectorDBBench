@@ -1,0 +1,18 @@
+elasticcloudhnsw:
+  task_label: 202507301501
+  tasks:
+    - db_label_prefix: "hnsw-M20-ef300"
+      host: https://elasticsearch-o-test-004sh6a716vf.escloud-dev.ivolces.com:9200
+      M: 20
+      ef_construction: 300
+      num_candidates: "100"
+      index_name: "vdb_bench_index_M20_ef300"
+
+  case_type: Performance768D100M
+  host: testtesttest
+  port: 9200
+  user: admin
+  password: xlyTest0507
+  drop_old: True
+  load: True
+  k: 100

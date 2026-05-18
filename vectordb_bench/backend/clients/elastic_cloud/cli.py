@@ -15,9 +15,9 @@ DBTYPE = DB.ElasticCloud
 
 
 class ElasticCloudTypedDict(TypedDict):
-    cloud_id: Annotated[
+    user: Annotated[
         str,
-        click.option("--cloud-id", type=str, help="Elastic Cloud ID", required=True),
+        click.option("--user", type=str, help="Elastic Cloud ID", required=True),
     ]
     password: Annotated[
         str,
@@ -111,6 +111,10 @@ class ElasticCloudTypedDict(TypedDict):
             show_default=True,
         ),
     ]
+    host: Annotated[
+        str,
+        click.option("--host", type=str, help="Elastic Cloud Host", required=True),
+    ]
 
 
 class ElasticCloudHNSWTypedDict(CommonTypedDict, ElasticCloudTypedDict):
@@ -169,8 +173,8 @@ def ElasticCloudHNSW(**parameters: Unpack[ElasticCloudHNSWTypedDict]):
     run(
         db=DBTYPE,
         db_config=ElasticCloudConfig(
-            db_label=parameters["db_label"],
-            cloud_id=SecretStr(parameters["cloud_id"]),
+            host=parameters["host"],
+            user=SecretStr(parameters["user"]),
             password=SecretStr(parameters["password"]),
         ),
         db_case_config=ElasticCloudIndexConfig(
@@ -201,8 +205,8 @@ def ElasticCloudHNSWInt8(**parameters: Unpack[ElasticCloudHNSWTypedDict]):
     run(
         db=DBTYPE,
         db_config=ElasticCloudConfig(
-            db_label=parameters["db_label"],
-            cloud_id=SecretStr(parameters["cloud_id"]),
+            host=parameters["host"],
+            user=SecretStr(parameters["user"]),
             password=SecretStr(parameters["password"]),
         ),
         db_case_config=ElasticCloudIndexConfig(
@@ -233,8 +237,8 @@ def ElasticCloudHNSWInt4(**parameters: Unpack[ElasticCloudHNSWTypedDict]):
     run(
         db=DBTYPE,
         db_config=ElasticCloudConfig(
-            db_label=parameters["db_label"],
-            cloud_id=SecretStr(parameters["cloud_id"]),
+            host=parameters["host"],
+            user=SecretStr(parameters["user"]),
             password=SecretStr(parameters["password"]),
         ),
         db_case_config=ElasticCloudIndexConfig(
@@ -265,8 +269,8 @@ def ElasticCloudHNSWBBQ(**parameters: Unpack[ElasticCloudHNSWTypedDict]):
     run(
         db=DBTYPE,
         db_config=ElasticCloudConfig(
-            db_label=parameters["db_label"],
-            cloud_id=SecretStr(parameters["cloud_id"]),
+            host=parameters["host"],
+            user=SecretStr(parameters["user"]),
             password=SecretStr(parameters["password"]),
         ),
         db_case_config=ElasticCloudIndexConfig(
@@ -286,3 +290,4 @@ def ElasticCloudHNSWBBQ(**parameters: Unpack[ElasticCloudHNSWTypedDict]):
         ),
         **parameters,
     )
+

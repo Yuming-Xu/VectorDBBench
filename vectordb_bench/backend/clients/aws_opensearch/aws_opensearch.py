@@ -1,9 +1,10 @@
+      
 import logging
 import time
 from collections.abc import Iterable
 from contextlib import contextmanager
 
-from opensearchpy import OpenSearch
+from opensearchpy import OpenSearch, RequestsHttpConnection
 
 from vectordb_bench.backend.filter import Filter, FilterOp
 
@@ -29,8 +30,8 @@ class AWSOpenSearch(VectorDB):
         dim: int,
         db_config: dict,
         db_case_config: AWSOpenSearchIndexConfig,
-        index_name: str = "vdb_bench_index",  # must be lowercase
-        id_col_name: str = "_id",
+        index_name: str = "streaming_index_test",  # must be lowercase
+        id_col_name: str = "id",
         label_col_name: str = "label",
         vector_col_name: str = "embedding",
         drop_old: bool = False,
@@ -48,13 +49,14 @@ class AWSOpenSearch(VectorDB):
 
         log.info(f"AWS_OpenSearch client config: {self.db_config}")
         log.info(f"AWS_OpenSearch db case config : {self.case_config}")
-        client = OpenSearch(**self.db_config)
+        log.info(f"AWS_OpenSearch index name : {self.index_name}")
+        client = OpenSearch(**self.db_config, pool_maxsize = 2000)
         if drop_old:
             log.info(f"AWS_OpenSearch client drop old index: {self.index_name}")
-            is_existed = client.indices.exists(index=self.index_name)
-            if is_existed:
-                client.indices.delete(index=self.index_name)
-            self._create_index(client)
+            # is_existed = client.indices.exists(index=self.index_name)
+            # if is_existed:
+            #     client.indices.delete(index=self.index_name)
+            # self._create_index(client)
         else:
             is_existed = client.indices.exists(index=self.index_name)
             if not is_existed:
@@ -66,10 +68,8 @@ class AWSOpenSearch(VectorDB):
 
     def _create_index(self, client: OpenSearch) -> None:
         self._log_index_creation_info()
-        self._configure_cluster_settings(client)
         settings = self._build_index_settings()
-        vector_field_config = self._build_vector_field_config()
-        mappings = self._build_mappings(vector_field_config)
+        mappings = self._build_mappings()
         self._create_opensearch_index(client, settings, mappings)
 
     def _log_index_creation_info(self) -> None:
@@ -79,84 +79,76 @@ class AWSOpenSearch(VectorDB):
         log.info(f"Creating index with metric type: {self.case_config.metric_type_name}")
         log.info(f"All case_config parameters: {self.case_config.__dict__}")
 
-    def _configure_cluster_settings(self, client: OpenSearch) -> None:
-        cluster_settings_body = {
-            "persistent": {
-                "knn.algo_param.index_thread_qty": self.case_config.index_thread_qty,
-                "knn.memory.circuit_breaker.limit": self.case_config.cb_threshold,
-            }
-        }
-        client.cluster.put_settings(body=cluster_settings_body)
-
     def _build_index_settings(self) -> dict:
         return {
             "index": {
                 "knn": True,
-                "number_of_shards": self.case_config.number_of_shards,
-                "number_of_replicas": self.case_config.number_of_replicas,
-                "translog.flush_threshold_size": self.case_config.flush_threshold_size,
-                "knn.advanced.approximate_threshold": "-1",
-                "knn.algo_param.ef_search": self.case_config.ef_search,
-            },
-            "refresh_interval": self.case_config.refresh_interval,
+                "number_of_shards": 1,
+                "number_of_replicas": 0,
+                "knn.advanced": {
+                    "filtered_exact_search_threshold": "11000",
+                    "approximate_threshold": "900000"
+                },
+                "refresh_interval": "-1",
+                "indexing": {
+                    "slowlog": {
+                        "level": "info",
+                        "threshold": {
+                            "index": {
+                                "warn": "50000ms",
+                                "trace": "50000ms",
+                                "debug": "10000ms",
+                                "info": "20000ms"
+                            }
+                        },
+                        "source": "1000"
+                    }
+                },
+                "number_of_replicas": "0",
+                "search": {
+                    "slowlog": {
+                        "level": "info",
+                        "threshold": {
+                            "fetch": {
+                                "warn": "50000ms",
+                                "trace": "50000ms",
+                                "debug": "10000ms",
+                                "info": "20000ms"
+                            },
+                            "query": {
+                                "warn": "50000ms",
+                                "trace": "50000ms",
+                                "debug": "10000ms",
+                                "info": "20000ms"
+                            }
+                        }
+                    }
+                }
+            }
         }
 
-    def _build_vector_field_config(self) -> dict:
-        method_config = self.case_config.index_param()
-        log.info(f"Raw method config from index_param(): {method_config}")
-
-        if self.case_config.engine == AWSOS_Engine.s3vector:
-            method_config = {"engine": "s3vector"}
-
-        if self.case_config.on_disk:
-            space_type = self.case_config.parse_metric()
-            vector_field_config = {
-                "type": "knn_vector",
-                "dimension": self.dim,
-                "space_type": space_type,
-                "data_type": "float",
-                "mode": "on_disk",
-                "compression_level": "32x",
-                "method": method_config,
+    def _build_mappings(self) -> dict:
+        space_type = self.case_config.parse_metric()
+        mappings = {
+            "properties": {
+                self.id_col_name: {"type": "long"},
+                self.label_col_name: {"type": "keyword"},
+                self.vector_col_name: {
+                    "type": "knn_vector",
+                    "dimension": self.dim,
+                    "method": {
+                        "engine": "diskann",
+                        "space_type": space_type,
+                        "name": "diskann",
+                        "parameters": {
+                            "quant_type": "rabitq",
+                            "R": 48,
+                            "L": 200
+                        }
+                    }
+                }
             }
-            log.info("Using on-disk vector configuration with compression_level: 32x")
-        else:
-            vector_field_config = {
-                "type": "knn_vector",
-                "dimension": self.dim,
-                "method": method_config,
-            }
-
-        if self.case_config.on_disk:
-            log.info(f"Final on-disk vector field config: {vector_field_config}")
-        elif self.case_config.engine == AWSOS_Engine.s3vector:
-            space_type = self.case_config.parse_metric()
-            vector_field_config["space_type"] = space_type
-            vector_field_config["method"] = {"engine": "s3vector"}
-            log.info(f"Final vector field config for s3vector: {vector_field_config}")
-        else:
-            log.info(f"Standard vector field config: {vector_field_config}")
-
-        return vector_field_config
-
-    def _build_mappings(self, vector_field_config: dict) -> dict:
-        if self.case_config.engine == AWSOS_Engine.s3vector:
-            mappings = {
-                "properties": {
-                    self.label_col_name: {"type": "keyword"},
-                    self.vector_col_name: vector_field_config,
-                },
-            }
-            log.info("Using simplified mappings for s3vector engine (no _source configuration)")
-        else:
-            mappings = {
-                "_source": {"excludes": [self.vector_col_name], "recovery_source_excludes": [self.vector_col_name]},
-                "properties": {
-                    self.label_col_name: {"type": "keyword"},
-                    self.vector_col_name: vector_field_config,
-                },
-            }
-            log.info("Using standard mappings with _source configuration for non-s3vector engines")
+        }
         return mappings
 
     def _create_opensearch_index(self, client: OpenSearch, settings: dict, mappings: dict) -> None:
@@ -164,34 +156,19 @@ class AWSOpenSearch(VectorDB):
             log.info(f"Creating index with settings: {settings}")
             log.info(f"Creating index with mappings: {mappings}")
 
-            if self.case_config.engine == AWSOS_Engine.s3vector:
-                method_in_mappings = mappings["properties"][self.vector_col_name]["method"]
-                log.info(f"Final method config being sent to OpenSearch: {method_in_mappings}")
-
             client.indices.create(
                 index=self.index_name,
                 body={"settings": settings, "mappings": mappings},
             )
 
-            if self.case_config.engine == AWSOS_Engine.s3vector:
-                self._verify_s3vector_index_config(client)
-
         except Exception as e:
             log.warning(f"Failed to create index: {self.index_name} error: {e!s}")
             raise e from None
 
-    def _verify_s3vector_index_config(self, client: OpenSearch) -> None:
-        try:
-            actual_mapping = client.indices.get_mapping(index=self.index_name)
-            actual_method = actual_mapping[self.index_name]["mappings"]["properties"][self.vector_col_name]["method"]
-            log.info(f"Actual method config in created index: {actual_method}")
-        except Exception as e:
-            log.warning(f"Failed to verify index configuration: {e}")
-
     @contextmanager
     def init(self) -> None:
         """connect to opensearch"""
-        self.client = OpenSearch(**self.db_config)
+        self.client = OpenSearch(**self.db_config, pool_maxsize = 1000)
 
         yield
         self.client = None
@@ -206,7 +183,7 @@ class AWSOpenSearch(VectorDB):
     ) -> tuple[int, Exception]:
         """Insert the embeddings to the opensearch."""
         assert self.client is not None, "should self.init() first"
-
+        log.info(f"size input embeddings{ len(embeddings) }")
         num_clients = self.case_config.number_of_indexing_clients or 1
         log.info(f"Number of indexing clients from case_config: {num_clients}")
 
@@ -224,7 +201,7 @@ class AWSOpenSearch(VectorDB):
     ) -> tuple[int, Exception]:
         insert_data = []
         for i in range(len(embeddings)):
-            index_data = {"index": {"_index": self.index_name, self.id_col_name: metadata[i]}}
+            index_data = {"create": {"_index": self.index_name, self.id_col_name: metadata[i]}}
             if self.with_scalar_labels and self.case_config.use_routing and labels_data is not None:
                 index_data["routing"] = labels_data[i]
             insert_data.append(index_data)
@@ -263,7 +240,7 @@ class AWSOpenSearch(VectorDB):
 
         clients = []
         for _ in range(min(num_clients, len(chunks))):
-            client = OpenSearch(**self.db_config)
+            client = OpenSearch(**self.db_config, pool_maxsize = 1000)
             clients.append(client)
 
         log.info(f"AWS_OpenSearch using {len(clients)} parallel clients for data insertion")
@@ -274,12 +251,12 @@ class AWSOpenSearch(VectorDB):
 
             insert_data = []
             for i in range(len(chunk_embeddings)):
-                index_data = {"index": {"_index": self.index_name, self.id_col_name: chunk_metadata[i]}}
+                index_data = {"index": {"_index": self.index_name}}
                 if self.with_scalar_labels and self.case_config.use_routing and chunk_labels_data is not None:
                     index_data["routing"] = chunk_labels_data[i]
                 insert_data.append(index_data)
 
-                other_data = {self.vector_col_name: chunk_embeddings[i]}
+                other_data = {self.vector_col_name: chunk_embeddings[i], self.id_col_name: chunk_metadata[i]}
                 if self.with_scalar_labels and chunk_labels_data is not None:
                     other_data[self.label_col_name] = chunk_labels_data[i]
                 insert_data.append(other_data)
@@ -332,29 +309,20 @@ class AWSOpenSearch(VectorDB):
 
         return (total_count, None)
 
+    def need_normalize_cosine(self) -> bool:
+        """Whether this database needs to normalize dataset to support COSINE metric."""
+        return True
+
     def _update_ef_search_before_search(self, client: OpenSearch):
-        ef_search_value = self.case_config.ef_search
-        try:
-            index_settings = client.indices.get_settings(index=self.index_name)
-            current_ef_search = (
-                index_settings.get(self.index_name, {})
-                .get("settings", {})
-                .get("index", {})
-                .get("knn.algo_param", {})
-                .get("ef_search")
-            )
-
-            if current_ef_search != str(ef_search_value):
-                log.info(f"Updating ef_search before search from {current_ef_search} to {ef_search_value}")
-                settings_body = {"index": {"knn.algo_param.ef_search": ef_search_value}}
-                client.indices.put_settings(index=self.index_name, body=settings_body)
-                log.info(f"Successfully updated ef_search to {ef_search_value} before search")
-
-            log.info(f"Current engine: {self.case_config.engine}")
-            log.info(f"Current metric_type: {self.case_config.metric_type_name}")
-
-        except Exception as e:
-            log.warning(f"Failed to update ef_search parameter before search: {e}")
+        _body = {
+            "persistent": {
+                "index.knn.algo_param.diskann.store_strategy": "MEMORY",
+                "index.knn.algo_param.diskann.sl": self.case_config.ef_search,
+                "index.knn.algo_param.diskann.distance_strategy": "MULTI_BITS",
+                "index.knn.algo_param.query_thread_number": "48",
+            }
+        }
+        client.cluster.put_settings(body=_body)
 
     def search_embedding(
         self,
@@ -373,30 +341,22 @@ class AWSOpenSearch(VectorDB):
         """
         assert self.client is not None, "should self.init() first"
 
-        # Configure query based on engine type
-        if self.case_config.engine == AWSOS_Engine.s3vector:
-            # For s3vector engine, use simplified query without method_parameters
-            knn_query = {
-                "vector": query,
-                "k": k,
-                **({"filter": self.filter} if self.filter else {}),
-            }
-            log.debug("Using simplified knn query for s3vector engine (no method_parameters)")
-        else:
-            # For other engines (faiss, lucene), use standard query with method_parameters
-            knn_query = {
-                "vector": query,
-                "k": k,
-                "method_parameters": self.case_config.search_param(),
-                **({"filter": self.filter} if self.filter else {}),
-                "rescore": {"oversample_factor": self.case_config.oversample_factor}
-                # if self.case_config.use_quant
-                # else {}
-                ,
-            }
-            log.debug("Using standard knn query with method_parameters for non-s3vector engines")
+        # For other engines (faiss, lucene), use standard query with method_parameters
+        knn_query = {
+            "vector": query,
+            "k": k,
+            # "method_parameters": self.case_config.search_param(),
+            **({"filter": self.filter} if self.filter else {}),
+            #"rescore": {"oversample_factor": self.case_config.oversample_factor}
+            # if self.case_config.use_quant
+            # else {}
+        }
+        log.debug("Using standard knn query with method_parameters for non-s3vector engines")
 
         body = {
+            "_source": False,
+            "docvalue_fields": [self.id_col_name],
+            "stored_fields": "_none_",
             "size": k,
             "query": {"knn": {self.vector_col_name: knn_query}},
         }
@@ -405,18 +365,19 @@ class AWSOpenSearch(VectorDB):
             resp = self.client.search(
                 index=self.index_name,
                 body=body,
-                size=k,
-                _source=False,
-                docvalue_fields=[self.id_col_name],
-                stored_fields="_none_",
-                preference="_only_local" if self.case_config.number_of_shards == 1 else None,
-                routing=self.routing_key,
+                #size=k,
+                #_source=False,
+                #docvalue_fields=[self.id_col_name],
+                #stored_fields="_none_",
+                #preference="_local" if self.case_config.number_of_shards == 1 else None,
+                #routing=self.routing_key,
             )
             log.debug(f"Search took: {resp['took']}")
             log.debug(f"Search shards: {resp['_shards']}")
             log.debug(f"Search hits total: {resp['hits']['total']}")
             try:
-                return [int(h["fields"][self.id_col_name][0]) for h in resp["hits"]["hits"]]
+                return [h["fields"][self.id_col_name][0] for h in resp["hits"]["hits"]]
+                #return [int(h["fields"][self.id_col_name][0]) for h in resp["hits"]["hits"]]
             except Exception:
                 # empty results
                 return []
@@ -429,7 +390,7 @@ class AWSOpenSearch(VectorDB):
         if filters.type == FilterOp.NonFilter:
             self.filter = None
         elif filters.type == FilterOp.NumGE:
-            self.filter = {"range": {self.id_col_name: {"gt": filters.int_value}}}
+            self.filter = {"range": {self.id_col_name: {"gte": filters.int_value}}}
         elif filters.type == FilterOp.StrEqual:
             self.filter = {"term": {self.label_col_name: filters.label_value}}
             if self.case_config.use_routing:
@@ -440,15 +401,12 @@ class AWSOpenSearch(VectorDB):
 
     def optimize(self, data_size: int | None = None):
         """optimize will be called between insertion and search in performance cases."""
-        self._update_ef_search()
         # Call refresh first to ensure that all segments are created
         self._refresh_index()
-        if self.case_config.force_merge_enabled:
-            self._do_force_merge()
-            self._refresh_index()
-        self._update_replicas()
-        # Call refresh again to ensure that the index is ready after force merge.
+        self._do_force_merge()
         self._refresh_index()
+        self._update_ef_search()
+        self._update_replicas()
         # ensure that all graphs are loaded in memory and ready for search
         self._load_graphs_to_memory(self.client)
 
@@ -458,7 +416,7 @@ class AWSOpenSearch(VectorDB):
         )
         log.info(f"Updating ef_search parameter to: {ef_search_value}")
 
-        settings_body = {"index": {"knn.algo_param.ef_search": ef_search_value}}
+        settings_body = {"index": {"knn.algo_param.diskann.sl": ef_search_value}}
         try:
             self.client.indices.put_settings(index=self.index_name, body=settings_body)
             log.info(f"Successfully updated ef_search to {ef_search_value}")
@@ -512,15 +470,15 @@ class AWSOpenSearch(VectorDB):
         }
         self.client.cluster.put_settings(body=cluster_settings_body)
 
-        log.info("Updating the graph threshold to ensure that during merge we can do graph creation.")
-        output = self.client.indices.put_settings(
-            index=self.index_name, body={"index.knn.advanced.approximate_threshold": "0"}
-        )
-        log.info(f"response of updating setting is: {output}")
+        # log.info("Updating the graph threshold to ensure that during merge we can do graph creation.")
+        # output = self.client.indices.put_settings(
+        #     index=self.index_name, body={"index.knn.advanced.approximate_threshold": "0"}
+        # )
+        # log.info(f"response of updating setting is: {output}")
 
         log.info(f"Starting force merge for index {self.index_name}")
         segments = self.case_config.number_of_segments
-        force_merge_endpoint = f"/{self.index_name}/_forcemerge?max_num_segments={segments}&wait_for_completion=false"
+        force_merge_endpoint = f"/{self.index_name}/_forcemerge?max_num_segments=1&wait_for_completion=false"
         force_merge_task_id = self.client.transport.perform_request("POST", force_merge_endpoint)["task"]
         while True:
             time.sleep(WAITING_FOR_FORCE_MERGE_SEC)
@@ -530,7 +488,11 @@ class AWSOpenSearch(VectorDB):
         log.info(f"Completed force merge for index {self.index_name}")
 
     def _load_graphs_to_memory(self, client: OpenSearch):
-        if self.case_config.engine != AWSOS_Engine.lucene:
-            log.info("Calling warmup API to load graphs into memory")
-            warmup_endpoint = f"/_plugins/_knn/warmup/{self.index_name}"
-            client.transport.perform_request("GET", warmup_endpoint)
+        log.info("Clear memory")
+        warmup_endpoint = f'/_plugins/_knn/clear_cache/{self.index_name}'
+        client.transport.perform_request('POST', warmup_endpoint)
+        log.info("Calling warmup API to load graphs into memory")
+        warmup_endpoint = f'/_plugins/_knn/warmup/{self.index_name}'
+        client.transport.perform_request('GET', warmup_endpoint)
+
+    

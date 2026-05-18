@@ -40,6 +40,8 @@ class Metric:
     st_serial_latency_p99_list: list[float] = field(default_factory=list)
     st_serial_latency_p95_list: list[float] = field(default_factory=list)
     st_conc_failed_rate_list: list[float] = field(default_factory=list)
+    # for continuous streaming search
+    st_continuous_latency_list: list[tuple[float, float]] = field(default_factory=list)  # (search_time, latency)
 
 
 QURIES_PER_DOLLAR_METRIC = "QP$ (Quries per Dollar)"
@@ -103,3 +105,4 @@ def calc_ndcg(ground_truth: list[int], got: list[int], ideal_dcg: float) -> floa
             idx = ground_truth.index(got_id)
             dcg += 1 / np.log2(idx + 2)
     return dcg / ideal_dcg
+
